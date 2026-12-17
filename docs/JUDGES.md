@@ -1,5 +1,7 @@
 # Judge it in 3 minutes
 
+*Historical guide for the October 2026 Microsoft Inside the Game entry — see [inside-the-game.md](inside-the-game.md); for the later Anthropic kickoff() replay see [ask-the-cottage.md](ask-the-cottage.md).*
+
 Panna is a multi-agent match-intelligence broadcast with one rule borrowed
 from the Inside the Game winners: **AI tells the story, code keeps the
 score.** Every number on screen was recounted from the event ledger by a

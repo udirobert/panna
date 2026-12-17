@@ -1,7 +1,6 @@
 # CLAIMS — what is real and what is staged
 
-`GET /status` returns this table live. Nothing below is exaggerated for the
-demo.
+This ledger describes the broadcast application unless a section says otherwise. `GET /status` reports runtime availability for that application.
 
 ## Real — running in this codebase today
 
@@ -40,8 +39,25 @@ demo.
 | Durable audit store | `src/audit.py` is file-backed JSONL today; Cosmos/Postgres behind the same `AuditLedger` protocol is the next step |
 | Multi-match matchday | Sessions are per-match; a Personal Director across matches is the natural extension |
 
-## Explicitly out of scope
+## Broadcast scope and limits
 
-- No real Premier League data — all matches are synthetic and seeded.
+- The original Inside the Game demo used seeded synthetic matches. The current broadcast also accepts provider events through `POST /matches/ingest`.
 - The Verifier bounds numbers, not taste: wording quality is the Booth's
   job, factual grounding is the Gate's.
+
+## Investigate — real-match replay (Ask the Cottage)
+
+See [ask-the-cottage.md](ask-the-cottage.md). Investigate displays provider
+xG separately from Panna's broadcast model. It checks numeric tokens and
+visible event indices, not the truth of every interpretation. Pre-shot xG
+cannot establish save difficulty.
+
+- **Local check** is free and deterministic: it selects relevant checks
+  from the same seven read-only checks available to Claude.
+- **Ask Claude / Challenge / Reassess** are explicit paid actions: Claude
+  plans which of those same checks to run inside a fixed two-turn SDK
+  workflow, then explains the verdict.
+- Langfuse tracing is opt-in. On 17 December 2026, a live Claude run at
+  61:07 matched the trace in Langfuse Cloud, including both generations,
+  three evidence checks and the citation check. The automated export test
+  uses a local receiver and needs no cloud credentials.

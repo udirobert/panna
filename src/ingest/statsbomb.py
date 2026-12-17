@@ -97,6 +97,25 @@ def _elapsed_seconds(e: dict[str, Any]) -> tuple[int, int]:
     return min(int(e.get("minute") or 0), 120), min(int(e.get("second") or 0), 59)
 
 
+def _shot_frame(detail: dict) -> list[dict]:
+    """Keep observed locations only. Missing defenders are not at pitch centre."""
+    frame = []
+    for player in detail.get("freeze_frame") or []:
+        position = _pos(player.get("location"))
+        if position is None:
+            continue
+        frame.append(
+            {
+                "x": position.x,
+                "y": position.y,
+                "teammate": bool(player.get("teammate")),
+                "name": (player.get("player") or {}).get("name", "Unknown"),
+                "keeper": (player.get("position") or {}).get("name") == "Goalkeeper",
+            }
+        )
+    return frame
+
+
 class StatsBombAdapter:
     def __init__(self, transport: httpx.BaseTransport | None = None) -> None:
         self._http = httpx.Client(transport=transport, timeout=30.0)
@@ -192,6 +211,9 @@ class StatsBombAdapter:
             }
 
             if tname == "Shot":
+                meta["provider_index"] = e.get("index")
+                meta["provider_outcome"] = (detail.get("outcome") or {}).get("name")
+                meta["shot_frame"] = _shot_frame(detail)
                 outcome = _SHOT_OUTCOME.get(
                     str((detail.get("outcome") or {}).get("name") or ""), "off_target"
                 )
