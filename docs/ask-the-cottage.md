@@ -124,16 +124,17 @@ cd frontend && ./node_modules/.bin/tsc --noEmit --incremental false
 ## Hosted replay
 
 The public demo has a shared allowance of ten Claude requests. When the
-allowance is used up, choose **Local check** to keep investigating. The same
-analysis routes now live in the main API; the kickoff deployment remains a
-thin static wrapper for the judging flow.
-The separate [Futures experiment](https://panna.sportwarren.com/futures)
-compares modelled reach, not the probability of making the actual save.
+allowance is used up, choose **Local check** to keep investigating.
 
-The [site wrapper](../src/api/kickoff_site.py) serves just the two demo
-pages, static assets and `/kickoff-api/`. It leaves the broadcast at `/`
-and its `/api/` routes alone. The [proxy rules](../deploy/kickoff.yaml)
-limit request rates and body sizes. The keeper simulation runs on CPU only.
+In production the main app serves both pages: `/investigate` and `/futures`
+are Next.js routes in `frontend/app/`, and the browser calls the shared
+analysis routes through the same-origin `/api/` prefix
+(`/api/matches/sb_3749192/analysis/*`). The broadcast at `/` deep-links into
+them with `?at=` and links back with `/?match=sb_3749192&at=`.
+
+The [site wrapper](../src/api/kickoff_site.py) and [proxy rules](../deploy/kickoff.yaml)
+remain deployed only as the `/kickoff-api/` fallback on the same host; its
+static pages are no longer routed. The keeper simulation runs on CPU only.
 
 Run `./scripts/build-kickoff.sh` after installing frontend dependencies.
 The script prints a static export directory without touching the development
