@@ -10,7 +10,7 @@ WORKDIR /app
 # install deps first for layer caching
 COPY pyproject.toml ./
 RUN pip install --upgrade pip && \
-    pip install fastapi "uvicorn[standard]" pydantic httpx "agent-framework>=1.23" "mcp>=2.0" "numpy>=2,<3" "python-dotenv>=1,<2" "claude-agent-sdk>=0.1.80,<1"
+    pip install fastapi "uvicorn[standard]" pydantic httpx "agent-framework>=1.23" "mcp>=2.0" "numpy>=2,<3" "python-dotenv>=1,<2" "claude-agent-sdk>=0.1.80,<1" "langfuse==4.18.0"
 
 # app source
 COPY src ./src
