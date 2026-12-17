@@ -62,6 +62,7 @@ def highbury(monkeypatch):
     monkeypatch.setattr(StatsBombAdapter, "fetch", fake_fetch)
     monkeypatch.setattr(matches, "_prebuild_session", lambda cfg: None)
     monkeypatch.setattr(kickoff, "_match", None)
+    monkeypatch.setattr(analysis.kickoff.meko, "enabled", lambda: False)
     for store in (matches._MATCHES, matches._CONFIGS, matches._PROVENANCE):
         store.pop(MATCH_ID, None)
     yield calls

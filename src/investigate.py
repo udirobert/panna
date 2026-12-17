@@ -212,7 +212,13 @@ async def _read_turn(client, payload: dict, name: str, steps: list[dict]) -> str
 
 
 async def _claude(
-    state: dict, question: str, challenge: bool, api_key: str, previous: dict | None, root
+    state: dict,
+    question: str,
+    challenge: bool,
+    api_key: str,
+    previous: dict | None,
+    root,
+    memory: list[str] | None = None,
 ) -> dict:
     # One isolated SDK session for both turns. Only the host can run the
     # read-only checks; the model has no filesystem, shell or network tools.
@@ -221,7 +227,7 @@ async def _claude(
     options = ClaudeAgentOptions(
         env={
             "ANTHROPIC_API_KEY": api_key,
-            "ANTHROPIC_BASE_URL": "https://api.anthropic.com",
+            "ANTHROPIC_BASE_URL": os.getenv("PANNA_LLM_BASE_URL", "https://api.anthropic.com"),
             "CLAUDE_CODE_USE_OPENAI": "0",
             "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
             "LANGFUSE_SECRET_KEY": "",
@@ -243,7 +249,10 @@ async def _claude(
             "tools (three distinct names from available_checks, ordered by relevance), "
             "player (exact listed shooter for player, otherwise empty string). No rationale, "
             "no markdown, one line only. Include "
-            "a check against the premise. On VERDICT return plain text only. Answer the fan "
+            "a check against the premise. When a memory field is present it holds notes "
+            "from earlier investigations of this fixture: treat them as leads to verify "
+            "with the checks, never as evidence. On VERDICT return plain text only. "
+            "Answer the fan "
             "directly, with a concrete example and one limitation, in two short sentences. "
             "No headings, markdown or labels. Distinguish workload from performance: never "
             "rate a save, finishing or defending as good or bad from these numbers alone. "
@@ -265,6 +274,8 @@ async def _claude(
         if previous
         else None,
     }
+    if memory:
+        request["memory"] = memory
     async with ClaudeSDKClient(options=options) as client:
         raw = await _turn(client, request, "Choose evidence", steps, root)
         # Ignore markdown fences and any prose after the first JSON object.
@@ -350,6 +361,7 @@ def investigate(
     *,
     api_key: str = "",
     previous: dict | None = None,
+    memory: list[str] | None = None,
 ) -> dict:
     """Run on the API worker thread. Provider failures must not masquerade as Claude."""
     if claude:
@@ -362,7 +374,9 @@ def investigate(
         }
         with _span("Ask the Cottage", "agent", input=context) as (root, output):
             answer = asyncio.run(
-                asyncio.wait_for(_claude(state, question, challenge, api_key, previous, root), 55)
+                asyncio.wait_for(
+                    _claude(state, question, challenge, api_key, previous, root, memory), 55
+                )
             )
             output.update(answer["trace"])
             answer["trace"].update(trace_reference(root))

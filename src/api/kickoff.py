@@ -21,6 +21,7 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from src import meko
 from src.investigate import ClaudeSDKClient, investigate
 from src.keeper import policy, simulate
 from src.kickoff import shot_at, snapshot
@@ -123,9 +124,16 @@ def run_investigation(body: Ask, reserve: Callable[[], bool] | None = None):
         context = {}
         if body.claude and body.previous:
             context["previous"] = {"at": body.previous_at, "verdict": body.previous}
-        return investigate(
+        if body.claude:
+            memory = meko.recall(body.question.strip(), body.at)
+            if memory:
+                context["memory"] = memory
+        answer = investigate(
             state, body.question.strip(), body.challenge, body.claude, api_key=key, **context
         )
+        if body.claude:
+            meko.remember(body.question.strip(), body.at, answer)
+        return answer
     except HTTPException:
         raise
     except ValueError as exc:

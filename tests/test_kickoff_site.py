@@ -21,6 +21,7 @@ def public(tmp_path, monkeypatch):
     monkeypatch.setattr(analysis, "LEDGER", tmp_path / "calls.sqlite")
     monkeypatch.setattr(analysis, "LIMIT", 2)
     monkeypatch.setattr(analysis.kickoff, "claude_key", lambda: "test-only")
+    monkeypatch.setattr(analysis.kickoff.meko, "enabled", lambda: False)
     monkeypatch.setattr(analysis.kickoff, "view", lambda at: {"at": at})
     run = Mock(return_value={"trace": {"langfuse_url": "private", "langfuse_id": "private"}})
     monkeypatch.setattr(analysis.kickoff, "investigate", run)

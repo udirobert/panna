@@ -34,6 +34,7 @@ def client(monkeypatch, tmp_path):
     monkeypatch.delenv("PANNA_CLAUDE", raising=False)
     monkeypatch.delenv("PANNA_MODAL", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(kickoff.meko, "enabled", lambda: False)
     monkeypatch.setattr(kickoff, "LOCAL_CONFIG", tmp_path / "settings")
     monkeypatch.setattr(
         kickoff,
@@ -176,6 +177,32 @@ def test_local_file_enables_claude_and_key_never_leaks(client, monkeypatch):
     assert res.status_code == 200
     assert seen["key"] == "dummy-local"
     assert "dummy-local" not in res.text
+
+
+def test_claude_receives_recalled_memory_and_writes_back(client, monkeypatch):
+    kickoff.LOCAL_CONFIG.write_text("PANNA_CLAUDE=1\nANTHROPIC_API_KEY=dummy-local\n")
+    monkeypatch.setattr(kickoff.meko, "enabled", lambda: True)
+    monkeypatch.setattr(kickoff.meko, "recall", lambda q, at, limit=5: ["prior note"])
+    seen = {}
+    monkeypatch.setattr(
+        kickoff.meko,
+        "remember",
+        lambda q, at, answer: seen.update(question=q, at=at, answer=answer) or True,
+    )
+
+    def fake(state, q, challenge, claude, *, api_key="", memory=None, previous=None):
+        seen["memory"] = memory
+        return {"at": state["at"], "source": "claude", "verdict": "stub", "facts": []}
+
+    monkeypatch.setattr(kickoff, "investigate", fake)
+    res = client.post(
+        "/investigate",
+        json={"at": 3663, "question": "keeper or defence?", "claude": True},
+    )
+    assert res.status_code == 200
+    assert seen["memory"] == ["prior note"]
+    assert seen["question"] == "keeper or defence?"
+    assert seen["answer"]["verdict"] == "stub"
 
 
 def test_blank_local_file_and_flag_off_503(client):
