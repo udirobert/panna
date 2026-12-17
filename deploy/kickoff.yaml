@@ -1,0 +1,29 @@
+http:
+  routers:
+    panna-kickoff-pages:
+      rule: "Host(`panna.sportwarren.com`) && (Path(`/investigate`) || Path(`/futures`) || Path(`/statsbomb-open-data.png`) || PathPrefix(`/kickoff-assets/_next/static/`))"
+      entryPoints: [https]
+      service: panna-kickoff
+      tls:
+        certResolver: letsencrypt
+    panna-kickoff-api:
+      rule: "Host(`panna.sportwarren.com`) && PathPrefix(`/kickoff-api/`)"
+      entryPoints: [https]
+      middlewares: [panna-replay-limit, panna-replay-size]
+      service: panna-kickoff
+      tls:
+        certResolver: letsencrypt
+  middlewares:
+    panna-replay-limit:
+      rateLimit:
+        average: 12
+        period: 1s
+        burst: 24
+    panna-replay-size:
+      buffering:
+        maxRequestBodyBytes: 8192
+  services:
+    panna-kickoff:
+      loadBalancer:
+        servers:
+          - url: "http://panna-kickoff-1732:8101"

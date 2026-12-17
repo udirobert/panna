@@ -53,12 +53,24 @@ def get_recap(match_id: str) -> dict:
     top = sorted(insights, key=lambda i: i.confidence, reverse=True)[:4]
     goals = [km for km in key_moments if km.type == "goal"]
 
+    from src.api.routes.matches import _PROVENANCE
+
+    provider_match = match_id in _PROVENANCE
+    recorded = {
+        e.metadata["side"]: e.metadata["formation"]
+        for e in events
+        if e.minute == 0
+        and e.metadata.get("formation")
+        and e.metadata.get("side") in ("home", "away")
+    }
     # formation timeline: kickoff + every formation change, per side
     kickoff = {
         "home": cfg.home_formation if cfg else "4-3-3",
         "away": cfg.away_formation if cfg else "4-4-2",
     }
-    current = dict(kickoff)
+    if provider_match:
+        kickoff = recorded if len(recorded) == 2 else None
+    current = dict(kickoff) if kickoff is not None else {}
     evolution: list[dict] = []
     for e in events:
         if e.type.value == "formation_change" and e.metadata.get("formation"):
@@ -84,11 +96,15 @@ def get_recap(match_id: str) -> dict:
             "away_team": cfg.away_team if cfg else "Away United",
             "score": {"home": home, "away": away},
             "xg": {"home": round(home_xg, 2), "away": round(away_xg, 2)},
-            "formations": {
-                "kickoff": kickoff,
-                "final": current,
-                "evolution": evolution,
-            },
+            "formations": (
+                {
+                    "kickoff": kickoff,
+                    "final": current,
+                    "evolution": evolution,
+                }
+                if kickoff is not None
+                else None
+            ),
             "goals": [
                 {
                     "minute": g.minute,

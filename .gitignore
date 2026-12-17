@@ -62,3 +62,7 @@ frontend/out/
 reports/audit.jsonl
 reports/audit-*.jsonl
 .cache/
+
+# Local agent tooling (may contain credentials)
+.perch/
+*.tsbuildinfo

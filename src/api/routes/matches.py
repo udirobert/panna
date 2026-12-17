@@ -12,6 +12,19 @@ _CONFIGS: dict[str, MatchConfig] = {}
 _PROVENANCE: dict[str, dict] = {}
 
 
+def _register(real_id: str, result) -> None:
+    """Publish provider events/provenance/config under one canonical id."""
+    prov = result.provenance
+    _MATCHES[real_id] = result.events
+    _PROVENANCE[real_id] = prov
+    _CONFIGS[real_id] = MatchConfig(
+        match_id=real_id,
+        seed=0,
+        home_team=prov.get("home_team") or "Home",
+        away_team=prov.get("away_team") or "Away",
+    )
+
+
 def _prebuild_session(cfg: MatchConfig) -> None:
     """Run the agent pipeline now (on the thread pool, not the event loop)
     so the first stream connection opens instantly even when Foundry is live.
@@ -36,6 +49,8 @@ def _prebuild_session(cfg: MatchConfig) -> None:
 
 @router.post("/generate")
 def generate(match_id: str = "match_001", seed: int = 42) -> dict:
+    if match_id.startswith(("sb_", "sm_")):
+        raise HTTPException(400, "provider match ids are reserved — POST /matches/ingest instead")
     cfg = MatchConfig(match_id=match_id, seed=seed)
     gen = SyntheticMatchGenerator(cfg)
     events = gen.generate()
@@ -64,9 +79,18 @@ def ingest(body: IngestBody) -> dict:
     if body.provider == "statsbomb":
         if not body.match_id:
             raise HTTPException(400, "statsbomb needs match_id")
-        result = StatsBombAdapter().fetch(
-            body.competition_id, body.season_id, int(body.match_id), refresh=body.refresh
-        )
+        if body.match_id == "3749192":
+            # curated replay fixture: one coordinated load, fixed competition/season
+            from src.kickoff import highbury
+
+            try:
+                result = highbury(refresh=body.refresh)
+            except RuntimeError as exc:
+                raise HTTPException(503, "StatsBomb match 3749192 unavailable") from exc
+        else:
+            result = StatsBombAdapter().fetch(
+                body.competition_id, body.season_id, int(body.match_id), refresh=body.refresh
+            )
         real_id = f"sb_{body.match_id}"
     else:
         if not body.fixture_id:
@@ -75,20 +99,12 @@ def ingest(body: IngestBody) -> dict:
         real_id = f"sm_{body.fixture_id}"
     if result is None:
         raise HTTPException(502, "provider fetch failed — no token, no network, or unknown id")
-    prov = result.provenance
-    _MATCHES[real_id] = result.events
-    _PROVENANCE[real_id] = prov
-    _CONFIGS[real_id] = MatchConfig(
-        match_id=real_id,
-        seed=0,
-        home_team=prov.get("home_team") or "Home",
-        away_team=prov.get("away_team") or "Away",
-    )
+    _register(real_id, result)
     _prebuild_session(_CONFIGS[real_id])
     return {
         "match_id": real_id,
         "event_count": len(result.events),
-        "provenance": prov,
+        "provenance": result.provenance,
     }
 
 
@@ -104,7 +120,14 @@ def resolve(match_id: str) -> dict:
     generating a synthetic match under a real id would lie about the data.
     """
     if (match_id.startswith("sb_") or match_id.startswith("sm_")) and match_id not in _CONFIGS:
-        raise HTTPException(404, "real match not ingested — POST /matches/ingest first")
+        from src.kickoff import MATCH_ID, highbury
+
+        if match_id != MATCH_ID:
+            raise HTTPException(404, "real match not ingested — POST /matches/ingest first")
+        try:
+            _register(MATCH_ID, highbury())
+        except RuntimeError as exc:
+            raise HTTPException(503, "StatsBomb match 3749192 unavailable") from exc
     cfg = _CONFIGS.get(match_id)
     if cfg is None:
         # derive seed from a "match_<seed>" id, else default

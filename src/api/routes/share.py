@@ -113,6 +113,16 @@ def share(match_id: str) -> HTMLResponse:
     origin = os.getenv("FRONTEND_ORIGIN", "http://localhost:3000").rstrip("/")
     replay_url = f"{origin}/?match={match_id}"
 
+    from src.api.routes.matches import _PROVENANCE
+
+    provider = _PROVENANCE.get(match_id, {}).get("provider")
+    if provider:
+        foot_left = f"Historical replay · {html.escape(provider)}"
+        foot_right = "Panna model xG"
+    else:
+        foot_left = "SYNTHETIC · FOOTBALL-REALISTIC DATA"
+        foot_right = f"SEED {_seed_of(match_id)} · MICROSOFT FOUNDRY · MAF · AZURE"
+
     doc = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Panna — Case File {match_id}</title><style>{POSTER_CSS}</style></head>
@@ -128,8 +138,8 @@ def share(match_id: str) -> HTMLResponse:
    <span>evidence <b>{sum(len(x.evidence) for x in top)}</b></span></div>
  <div class="exh">{goal_rows}{rows}</div>
  <a class="cta" href="{replay_url}">▶ REPLAY THIS MATCH</a>
- <div class="foot"><span>SYNTHETIC · FOOTBALL-REALISTIC DATA</span>
-   <span>SEED {_seed_of(match_id)} · MICROSOFT FOUNDRY · MAF · AZURE</span></div>
+ <div class="foot"><span>{foot_left}</span>
+   <span>{foot_right}</span></div>
 </div></body></html>"""
     return HTMLResponse(doc)
 

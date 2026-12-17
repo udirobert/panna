@@ -4,7 +4,6 @@ import "@fontsource/barlow-condensed/latin-700.css";
 import "@fontsource/barlow-condensed/latin-800.css";
 import "@fontsource-variable/dm-sans/index.css";
 
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   Suspense,
@@ -29,6 +28,7 @@ type Shot = {
   frame: { x: number; y: number; teammate: boolean; name: string }[];
 };
 type Snapshot = {
+  match_id?: string;
   at: number;
   shots: Shot[];
   saves: number;
@@ -70,11 +70,19 @@ type Simulation = {
   sandbox_id?: string;
 };
 
-const BASE = process.env.NEXT_PUBLIC_KICKOFF_API_URL || "http://127.0.0.1:8101";
+const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+const BASE =
+  process.env.NEXT_PUBLIC_KICKOFF_API_URL ||
+  `${API}/matches/sb_3749192/analysis`;
 const START = 3660;
 const END = 3670;
 const DEFAULT_QUESTION = "How is this still goalless?";
 const PROMPTS = ["Who tested him most?", "Was it poor finishing?", "What changed?"];
+const SIDES = [
+  ["Van der Sar", "Is Van der Sar keeping Fulham in this?"],
+  ["The defence", "Is this down to Fulham defending well?"],
+  ["Poor finishing", "Are Arsenal just finishing badly?"],
+] as const;
 
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
@@ -225,10 +233,22 @@ function PitchSvg({
             textAnchor="middle" fontSize={18} fontWeight={800} fill="#ffcf43"
             fontFamily="'Barlow Condensed',sans-serif"
             stroke="#07100d" strokeWidth={4} paintOrder="stroke">
-            4s
+            {pair[1].at - pair[0].at}s
           </text>
         </g>
       )}
+
+      {/* Investigate: subdued freeze frame behind a selected saved shot */}
+      {!isFutures && sel && sel.outcome === "Saved" && sel.frame
+        .filter((p) => !(sel.keeper && !p.teammate &&
+          Math.hypot(p.x - sel.keeper.x, p.y - sel.keeper.y) < 0.6))
+        .map((p, i) => (
+          <circle key={`if${i}`} cx={sx(p.y)} cy={sy(p.x)} r={6}
+            fill={p.teammate ? "#4d7d96" : "#a3844a"} fillOpacity={0.55}
+            stroke="#06140f" strokeWidth={1.2}>
+            <title>{p.name}</title>
+          </circle>
+        ))}
 
       {/* Futures: freeze frame — keeper's own dot omitted (square below) */}
       {isFutures && sel && sel.frame
@@ -285,6 +305,7 @@ function PitchSvg({
         }
         return (
           <g key={s.index} className={styles.spotBtn} role="button" tabIndex={0}
+            style={!isSel && s.at < START ? { opacity: 0.4 } : undefined}
             aria-label={label}
             onClick={() => onSelect(s.index)}
             onKeyDown={(e) => {
@@ -417,6 +438,8 @@ function KickoffInner({ mode }: { mode: "investigate" | "futures" }) {
   const [simError, setSimError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [pick, setPick] = useState<number | null>(null);
+  const [opened, setOpened] = useState(false);
   const [expandedLabel, setExpandedLabel] = useState<string | null>(null);
 
   const askSeq = useRef(0);
@@ -461,10 +484,15 @@ function KickoffInner({ mode }: { mode: "investigate" | "futures" }) {
       : null;
 
   const navQuery = `?at=${effectiveAt}${shotId != null ? `&shot=${shotId}` : ""}`;
+  const broadcastHref = `/?match=${snap?.match_id ?? "sb_3749192"}&at=${effectiveAt}`;
   const newShots = useMemo(
     () => (snap ? snap.shots.filter((s) => s.at >= START) : []),
     [snap]
   );
+  const before = snap?.shots.filter((s) => s.at <= START) ?? [];
+  const priorShots = before.length;
+  const priorSaves = before.filter((s) => ["Saved", "Saved To Post"].includes(s.outcome)).length;
+  const priorOff = before.filter((s) => s.outcome === "Off T").length;
 
   useEffect(
     () => () => {
@@ -586,6 +614,7 @@ function KickoffInner({ mode }: { mode: "investigate" | "futures" }) {
           if (askSeq.current === my) {
             submitted.current = { question, challenge };
             setResponse(a);
+            if (!auto) setOpened(true);
           }
         })
         .catch((e) => {
@@ -680,6 +709,7 @@ function KickoffInner({ mode }: { mode: "investigate" | "futures" }) {
     () => new Map((snap?.shots ?? []).map((s) => [s.index, s])),
     [snap]
   );
+  const showVerdict = !!answer && !asking && (opened || (effectiveAt > START && pick === null));
   const diff = sim ? (sim.alternate - sim.baseline) * 100 : null;
   const enabled = snap?.enabled ?? { claude: false, modal: false };
   const busy = asking || running;
@@ -693,19 +723,18 @@ function KickoffInner({ mode }: { mode: "investigate" | "futures" }) {
           <Mark />
           <span className={styles.wordmark}>Panna</span>
         </span>
-        <nav className={styles.tabs} aria-label="Demo">
-          <Link
-            href={`/investigate${navQuery}`}
-            className={`${styles.tab} ${mode === "investigate" ? styles.tabActive : ""}`}
-          >
-            Investigate
-          </Link>
-          <Link
-            href={`/futures${navQuery}`}
-            className={`${styles.tab} ${mode === "futures" ? styles.tabActive : ""}`}
-          >
-            Futures
-          </Link>
+        <nav className={styles.tabs} aria-label="Panna">
+          {mode === "investigate" ? (
+            <span className={`${styles.tab} ${styles.tabActive}`}>Investigate</span>
+          ) : (
+            <a href={`/investigate${navQuery}`} className={styles.tab}>Investigate</a>
+          )}
+          {mode === "futures" ? (
+            <span className={`${styles.tab} ${styles.tabActive}`}>Futures</span>
+          ) : (
+            <a href={`/futures${navQuery}`} className={styles.tab}>Futures</a>
+          )}
+          <a href={broadcastHref} className={styles.tab}>Broadcast</a>
         </nav>
         <div className={styles.scorebug}>
           <span className={styles.scoreLine}>
@@ -728,9 +757,12 @@ function KickoffInner({ mode }: { mode: "investigate" | "futures" }) {
       <main className={styles.hero}>
         <section className={styles.stage}>
           <div className={styles.stageMain}>
+          {mode === "investigate" && (
+            <div className={styles.kicker}>Match file 01&nbsp;&nbsp;/&nbsp;&nbsp;Highbury · 30 Nov 2003</div>
+          )}
           <h1 className={styles.headline}>
             {mode === "investigate" ? (
-              <>Defending or <em>Van der Sar?</em></>
+              <>Who stopped the <em>Invincibles?</em></>
             ) : (
               "One metre either way."
             )}
@@ -738,10 +770,10 @@ function KickoffInner({ mode }: { mode: "investigate" | "futures" }) {
           {snap && (
             <div className={styles.dataRibbon}>
               <span className={styles.dataRibbonTeam}>Arsenal:</span>
-              <span><b>{snap.shots.length}</b> shots</span>
-              <span><b>{snap.saves}</b> saved</span>
-              <span><b>{snap.off_target}</b> off target</span>
-              <span><b>{snap.xg != null ? snap.xg.toFixed(2) : "—"}</b> xG</span>
+              <span><b key={snap.shots.length}>{snap.shots.length}</b> shots</span>
+              <span><b key={snap.saves}>{snap.saves}</b> saved</span>
+              <span><b key={snap.off_target}>{snap.off_target}</b> off target</span>
+              <span><b key={snap.xg}>{snap.xg != null ? snap.xg.toFixed(2) : "—"}</b> xG</span>
             </div>
           )}
           <div className={styles.clockRow}>
@@ -787,8 +819,46 @@ function KickoffInner({ mode }: { mode: "investigate" | "futures" }) {
           </div>
           <div className={styles.pitchWrap} ref={pitchRef}>
             {snap ? (
-              <PitchSvg snap={snap} shotId={shotId} shift={shift} mode={mode}
-                hoverIndex={hoverIndex} onSelect={focusShot} />
+              <>
+                <PitchSvg snap={snap} shotId={shotId} shift={shift} mode={mode}
+                  hoverIndex={hoverIndex} onSelect={focusShot} />
+                {selShot && (
+                  <div className={styles.spotlight} aria-hidden="true" style={{
+                    left: `${((sx(selShot.y) + 8) / (VB_W + 16)) * 100}%`,
+                    top: `${((sy(selShot.x) + 38) / (VB_H + 46)) * 100}%`,
+                  }} />
+                )}
+                {mode === "investigate" && snap && (
+                  <div key={selShot?.index ?? -1} className={styles.lowerThird} aria-live="polite">
+                    {selected === selShot?.index && selShot ? (
+                      <>
+                        <span className={styles.ltClock}>{mmss(selShot.at)} · {outcomeLabel(selShot.outcome).toUpperCase()}</span>
+                        <span className={styles.ltName}>{surname(selShot.player).toUpperCase()}</span>
+                        <span key={snap.saves} className={styles.ltCount}>{snap.saves} SAVES</span>
+                      </>
+                    ) : newShots.filter((s) => s.outcome === "Saved").length >= 2 ? (
+                      <>
+                        <span className={styles.ltClock}>TWO SAVES. FOUR SECONDS.</span>
+                        <span className={styles.ltName}>
+                          {surname(newShots[newShots.length - 2].player)} · {surname(newShots[newShots.length - 1].player)}
+                        </span>
+                        <span key={snap.saves} className={styles.ltCount}>{snap.saves} SAVES</span>
+                      </>
+                    ) : newShots.length === 1 ? (
+                      <>
+                        <span className={styles.ltClock}>{mmss(newShots[0].at)} · SAVED</span>
+                        <span className={styles.ltName}>{surname(newShots[0].player).toUpperCase()}</span>
+                        <span key={snap.saves} className={styles.ltCount}>{snap.saves} SAVES</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className={styles.ltClock}>{snap.shots.length} ATTEMPTS. NO GOALS.</span>
+                        <span key={snap.saves} className={styles.ltCount}>{snap.saves} SAVES</span>
+                      </>
+                    )}
+                  </div>
+                )}
+              </>
             ) : (
               <div style={{ padding: 24 }} className={styles.status}>
                 {snapError ? "Pitch unavailable" : "Loading replay…"}
@@ -796,7 +866,7 @@ function KickoffInner({ mode }: { mode: "investigate" | "futures" }) {
             )}
           </div>
           {selShot && (
-            <div className={styles.caption}>
+            <div key={selShot.index} className={styles.caption}>
               <span className={styles.captionTime}>{mmss(selShot.at)}</span>
               <span className={styles.captionName}>{selShot.player}</span>
               <span className={styles.captionMeta}>{outcomeLabel(selShot.outcome)}</span>
@@ -804,10 +874,10 @@ function KickoffInner({ mode }: { mode: "investigate" | "futures" }) {
                 {selShot.xg != null ? `${selShot.xg.toFixed(2)} xG` : "no xG recorded"}
               </span>
               {mode === "investigate" && (
-                <Link className={styles.compareLink}
+                <a className={styles.compareLink}
                   href={`/futures${navQuery}`}>
                   Compare position →
-                </Link>
+                </a>
               )}
             </div>
           )}
@@ -849,7 +919,10 @@ function KickoffInner({ mode }: { mode: "investigate" | "futures" }) {
             )}
             <span><i style={{ background: "transparent", border: "2px solid #ffcf43" }} /> Selected</span>
             {mode === "investigate" && (
-              <span>Line connects positions, not ball flight.</span>
+              <>
+                <span>Line connects positions, not ball flight.</span>
+                <span><i style={{ background: "#4d7d96", opacity: 0.55 }} /> Subdued discs = players in the freeze frame</span>
+              </>
             )}
           </div>
           <div className={styles.credit}>
@@ -894,14 +967,53 @@ function KickoffInner({ mode }: { mode: "investigate" | "futures" }) {
 
           {mode === "investigate" ? (
             <>
+              {newShots.length > 0 && snap && (
+                <div key={newShots.length} className={styles.reopened}>
+                  <span className={styles.reopenedTitle}>The case reopened</span>
+                  <span className={styles.reopenedClock}>61:00 → {mmss(effectiveAt)}</span>
+                  <div className={styles.reopenedCols}>
+                    <span><label>Shots</label><i>{priorShots}</i><b className={snap.shots.length !== priorShots ? styles.newVal : ""}>{snap.shots.length}</b></span>
+                    <span><label>Saves</label><i>{priorSaves}</i><b className={snap.saves !== priorSaves ? styles.newVal : ""}>{snap.saves}</b></span>
+                    <span><label>Off target</label><i>{priorOff}</i><b className={snap.off_target !== priorOff ? styles.newVal : ""}>{snap.off_target}</b></span>
+                  </div>
+                </div>
+              )}
               <div>
-                <h2 className={styles.panelTitle}>Ask the Cottage</h2>
+                <h2 className={styles.panelTitle}>Pick a side.</h2>
+                <p className={styles.panelSub}>It's still 0–0. Who gets the credit?</p>
+                <div className={styles.ballots}>
+                  {SIDES.map(([label, q], i) => (
+                    <button key={label}
+                      className={`${styles.ballot} ${pick === i ? styles.ballotOn : ""}`}
+                      aria-pressed={pick === i}
+                      disabled={asking}
+                      onClick={() => {
+                        setPick(i);
+                        setDraft(q);
+                        setOpened(false);
+                        setAskError(null);
+                        if (!asking && response) {
+                          submitted.current = { question: q, challenge: false };
+                          setResponse(null);
+                        }
+                      }}>
+                      <svg width="32" height="32" viewBox={i === 1 ? "0 0 32 32" : "0 0 26 26"} aria-hidden="true"
+                        fill="none" stroke="currentColor" strokeWidth="1.8"
+                        strokeLinecap="round" strokeLinejoin="round">
+                        {i === 0 && <path d="M8 22v-2L3 12c-1-2 1-3 2-2l3 3V5a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-6a1.5 1.5 0 0 1 3 0v6-4a1.5 1.5 0 0 1 3 0v9l-2 5v2ZM8 19h10" />}
+                        {i === 1 && <><path d="M16 4l9 3v7c0 6-4 10.5-9 13-5-2.5-9-7-9-13V7z" /><path d="M12 14.5l3 3 5.5-6" /></>}
+                        {i === 2 && <><path d="M3 21V8h17v13M4 12h15M4 16h15M8 9v11m6-11v11" /><circle cx="22" cy="4" r="2.5" /></>}
+                      </svg>
+                      <span>{label}</span>
+                    </button>
+                  ))}
+                </div>
                 <input
                   ref={inputRef}
                   className={styles.textInput}
                   value={draft}
                   maxLength={300}
-                  onChange={(e) => setDraft(e.target.value)}
+                  onChange={(e) => { setDraft(e.target.value); setPick(null); }}
                   onKeyDown={(e) => { if (e.key === "Enter" && !asking) ask(false, false); }}
                   aria-label="Question"
                 />
@@ -910,9 +1022,11 @@ function KickoffInner({ mode }: { mode: "investigate" | "futures" }) {
                     <>
                       <button className={styles.btnGold} disabled={asking}
                         onClick={() => ask(false, true)}>Ask Claude</button>
-                      <button className={styles.btn} disabled={asking}
-                        title="Challenge the verdict — uses Claude"
-                        onClick={() => ask(true, true)}>Challenge via Claude</button>
+                      {showVerdict && (
+                        <button className={styles.btn} disabled={asking}
+                          title="Challenge the verdict — uses Claude"
+                          onClick={() => ask(true, true)}>Challenge via Claude</button>
+                      )}
                       <button className={styles.btn} disabled={!snap || asking}
                         onClick={() => ask(false, false)}>Local check</button>
                     </>
@@ -929,20 +1043,59 @@ function KickoffInner({ mode }: { mode: "investigate" | "futures" }) {
                 <div className={styles.prompts}>
                   {PROMPTS.map((q) => (
                     <button key={q} className={styles.prompt}
-                      onClick={() => { setDraft(q); inputRef.current?.focus(); }}>
+                      onClick={() => { setDraft(q); setPick(null); inputRef.current?.focus(); }}>
                       {q}
                     </button>
                   ))}
                 </div>
                 {asking && (
                   <div className={styles.status} role="status" style={{ marginTop: 8 }}>
-                    {pendingSource === "claude" ? "Asking Claude…" : "Checking evidence…"}
+                    {pendingSource === "claude" ? "Claude is checking the match evidence…" : "Checking evidence…"}
                   </div>
                 )}
                 {askError && <div className={styles.error} role="alert">{askError}</div>}
+                {mode === "investigate" && effectiveAt === START && !opened && !asking && (
+                  <div className={styles.illustration}>
+                    <svg viewBox="0 0 320 74" aria-hidden="true" preserveAspectRatio="xMidYMid meet">
+                      <g stroke="rgba(175,195,183,0.45)" strokeWidth="1.2" fill="none" strokeLinecap="round">
+                        <path d="M8 66h304" />
+                        <path d="M14 58h292M14 52h292" />
+                        <path d="M16 58v-6M40 58v-6M64 58v-6M88 58v-6M112 58v-6M136 58v-6M184 58v-6M208 58v-6M232 58v-6M256 58v-6M280 58v-6M304 58v-6" />
+                      </g>
+                      <g fill="rgba(175,195,183,0.5)">
+                        {Array.from({ length: 24 }, (_, i) => (
+                          <circle key={i} cx={20 + (i * 280) / 23} cy={i % 2 ? 48.5 : 45.5} r={1.4} />
+                        ))}
+                      </g>
+                      <g stroke="#ffcf43" strokeWidth="1.5" fill="none" strokeLinecap="round">
+                        <path d="M40 66V26M32 66L40 26l8 40M34 48l12-8M46 48l-12-8" />
+                        <path d="M284 66V26M276 66l8-40 8 40M278 48l12-8M290 48l-12-8" />
+                      </g>
+                      <g fill="#ffcf43">
+                        {[0, 1, 2, 3].map((c) => [0, 1].map((r) => (
+                          <circle key={`l${c}${r}`} cx={33 + c * 4.7} cy={12 + r * 6} r={1.7} />
+                        )))}
+                        {[0, 1, 2, 3].map((c) => [0, 1].map((r) => (
+                          <circle key={`r${c}${r}`} cx={277 + c * 4.7} cy={12 + r * 6} r={1.7} />
+                        )))}
+                      </g>
+                      <g stroke="rgba(245,245,235,0.7)" strokeWidth="1.3" fill="none">
+                        <circle cx="160" cy="26" r="10" />
+                        <path d="M160 19v-3M160 33v3M153 26h-3M167 26h3" />
+                      </g>
+                      <path d="M160 26l4.5-3M160 26v5" stroke="rgba(245,245,235,0.7)" strokeWidth="1.3" strokeLinecap="round" />
+                      <g stroke="rgba(175,195,183,0.45)" strokeWidth="1.2" fill="none">
+                        <path d="M160 66V38" />
+                      </g>
+                    </svg>
+                    <p className={styles.pullQuote}>
+                      Would <em>seven seconds</em> change your mind?
+                    </p>
+                  </div>
+                )}
               </div>
 
-              {answer && (
+              {showVerdict && answer && (
                 <div className={`${styles.verdict} ${answer.source === "local" ? styles.verdictLocal : ""}`}>
                   <div className={styles.verdictSource}>
                     {answer.source === "claude" ? `Claude · ${mmss(answer.at)}` : `Local read · ${mmss(answer.at)}`}
@@ -951,7 +1104,7 @@ function KickoffInner({ mode }: { mode: "investigate" | "futures" }) {
                   <p className={styles.verdictText}>{answer.verdict}</p>
                   {answer.source === "claude" && effectiveAt > answer.at && (
                     <div className={styles.reassess}>
-                      <button className={styles.btn} disabled={asking}
+                      <button className={hasNewerEvidence ? styles.btnGold : styles.btn} disabled={asking}
                         onClick={() => ask(false, true, false, undefined, true)}>
                         Reassess with Claude
                       </button>

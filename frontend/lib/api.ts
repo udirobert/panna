@@ -36,6 +36,7 @@ export async function getRecap(matchId: string) {
 export interface FeedOptions {
   lang?: string;
   audience?: string;
+  at?: number;
 }
 
 export function streamUrl(matchId: string, autoplay = true, feed: FeedOptions = {}) {
@@ -43,6 +44,7 @@ export function streamUrl(matchId: string, autoplay = true, feed: FeedOptions = 
   if (autoplay) params.set("autoplay", "1");
   if (feed.lang && feed.lang !== "en") params.set("lang", feed.lang);
   if (feed.audience && feed.audience !== "fan") params.set("audience", feed.audience);
+  if (feed.at != null) params.set("at", String(Math.trunc(feed.at)));
   const qs = params.toString();
   return `${BASE}/stream/${matchId}${qs ? `?${qs}` : ""}`;
 }

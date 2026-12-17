@@ -50,13 +50,17 @@ This ledger describes the broadcast application unless a section says otherwise.
 See [ask-the-cottage.md](ask-the-cottage.md). Investigate displays provider
 xG separately from Panna's broadcast model. It checks numeric tokens and
 visible event indices, not the truth of every interpretation. Pre-shot xG
-cannot establish save difficulty.
+cannot establish save difficulty. The replay is served by the main API at
+`/matches/sb_3749192/analysis/*` and shares one StatsBomb ledger with the
+broadcast (`GET /matches/resolve/sb_3749192`, `/?match=sb_3749192&at=3660`).
 
 - **Local check** is free and deterministic: it selects relevant checks
   from the same seven read-only checks available to Claude.
 - **Ask Claude / Challenge / Reassess** are explicit paid actions: Claude
   plans which of those same checks to run inside a fixed two-turn SDK
-  workflow, then explains the verdict.
+  workflow, then explains the verdict. On the main API they also require
+  `PANNA_PUBLIC_CLAUDE_CALLS>0` and a writable `PANNA_ANALYSIS_LEDGER`;
+  the allowance is shared and fail-closed.
 - Langfuse tracing is opt-in. On 17 December 2026, a live Claude run at
   61:07 matched the trace in Langfuse Cloud, including both generations,
   three evidence checks and the citation check. The automated export test

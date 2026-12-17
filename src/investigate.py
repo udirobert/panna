@@ -8,7 +8,10 @@ from collections import Counter
 from math import fsum
 from time import perf_counter
 
-from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient, ResultMessage
+try:
+    from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient, ResultMessage
+except ImportError:  # optional paid integration
+    ClaudeAgentOptions = ClaudeSDKClient = ResultMessage = None
 
 from src.kickoff import START
 from src.kickoff_tracing import observation as _span

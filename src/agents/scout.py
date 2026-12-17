@@ -59,7 +59,10 @@ class ScoutAgent(BaseAgent):
         if e.type.value == "shot":
             return f"Shot by {e.player} ({e.team.value}) at {e.minute}' — xG {e.metadata.get('xg')}"
         if e.type.value == "formation_change":
-            return f"{e.team.value} switches to {e.metadata.get('formation')} at {e.minute}'"
+            formation = e.metadata.get("formation")
+            if formation:
+                return f"{e.team.value} switches to {formation} at {e.minute}'"
+            return f"{e.team.value} make a tactical shift at {e.minute}'"
         if e.type.value == "set_piece":
             return f"{e.metadata.get('set_piece_type')} for {e.team.value} at {e.minute}'"
         if e.type.value == "foul":

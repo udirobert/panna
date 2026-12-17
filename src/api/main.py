@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from src.api.routes import (
     agentic,
+    analysis,
     audio,
     commentary,
     events,
@@ -19,6 +20,7 @@ from src.api.routes import (
     stream,
 )
 from src.foundry.client import get_client
+from src.kickoff import MATCH_ID
 
 app = FastAPI(title="Panna", version="0.1.0", description="AI-driven match intelligence")
 
@@ -39,6 +41,12 @@ app.include_router(agentic.router, prefix="/agentic", tags=["agentic"])
 app.include_router(share.router, prefix="/share", tags=["share"])
 app.include_router(producer.router, prefix="/producer", tags=["producer"])
 app.include_router(status.router, prefix="/status", tags=["status"])
+app.include_router(
+    analysis.router,
+    prefix=f"/matches/{MATCH_ID}/analysis",
+    tags=["analysis"],
+    dependencies=[Depends(analysis.check_origin)],
+)
 app.include_router(audio.router, prefix="/audio", tags=["audio"])
 
 

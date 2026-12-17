@@ -8,6 +8,7 @@ caller opts in per request and the matching env flag is set.
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from pathlib import Path
 from threading import Lock
 from time import perf_counter
@@ -20,8 +21,7 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from src import kickoff_modal
-from src.investigate import investigate
+from src.investigate import ClaudeSDKClient, investigate
 from src.keeper import policy, simulate
 from src.kickoff import shot_at, snapshot
 
@@ -71,6 +71,8 @@ _investigation = Lock()
 
 
 def claude_key() -> str:
+    if ClaudeSDKClient is None:
+        return ""
     values = dotenv_values(LOCAL_CONFIG, interpolate=False) if LOCAL_CONFIG.is_file() else {}
     if "PANNA_CLAUDE" in os.environ:
         return (
@@ -99,6 +101,10 @@ def replay(at: Annotated[int, Query(ge=3660, le=3670)]):
 
 @app.post("/investigate")
 def ask(body: Ask):
+    return run_investigation(body)
+
+
+def run_investigation(body: Ask, reserve: Callable[[], bool] | None = None):
     if not body.question.strip():
         raise HTTPException(422, "Enter a football question.")
     if (body.previous is None) != (body.previous_at is None) or (
@@ -112,12 +118,16 @@ def ask(body: Ask):
     if body.claude and not _investigation.acquire(blocking=False):
         raise HTTPException(429, "Claude is still checking the previous question.")
     try:
+        if body.claude and reserve is not None and not reserve():
+            raise HTTPException(429, "Public Claude allowance unavailable. Choose Local check.")
         context = {}
         if body.claude and body.previous:
             context["previous"] = {"at": body.previous_at, "verdict": body.previous}
         return investigate(
             state, body.question.strip(), body.challenge, body.claude, api_key=key, **context
         )
+    except HTTPException:
+        raise
     except ValueError as exc:
         raise HTTPException(
             502, "The answer didn't match the evidence. Try again or use Local check."
@@ -138,6 +148,8 @@ def run(body: Scenario):
     if body.engine == "modal":
         if not enabled()["modal"]:
             raise HTTPException(503, "Modal is not configured.")
+        from src import kickoff_modal
+
         try:
             result = kickoff_modal.remote_run(shot, body.shift, body.delay)
         except kickoff_modal.BusyError as exc:

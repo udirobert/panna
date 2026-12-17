@@ -45,6 +45,7 @@ async def stream(
     autoplay: bool = False,
     lang: str = "en",
     audience: str = "fan",
+    at: float | None = None,
 ) -> StreamingResponse:
     if match_id not in _MATCHES:
         raise HTTPException(404, "match not found; POST /matches/generate first")
@@ -65,6 +66,8 @@ async def stream(
             home_team=cfg.home_team if cfg else "Home FC",
             away_team=cfg.away_team if cfg else "Away United",
         )
+    if at is not None:
+        session.seek(at)
     if autoplay and session.autoplay_pending:
         # first connection for this session kicks off the match
         session.autoplay_pending = False

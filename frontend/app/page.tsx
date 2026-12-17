@@ -19,6 +19,8 @@ const BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 export default function Home() {
   const [matchId, setMatchId] = useState("match_001");
   const [seed, setSeed] = useState(42);
+  const [initialAt, setInitialAt] = useState<number | null>(null);
+  const [dataSource, setDataSource] = useState<unknown>("synthetic");
   const [active, setActive] = useState(false); // stream connected
   const [lens, setLens] = useState<Lens>("all");
   const [spotlightId, setSpotlightId] = useState<string | null>(null);
@@ -38,6 +40,7 @@ export default function Home() {
   const s = useMatchStream(active ? matchId : null, seed, {
     lang: feedLang,
     audience: feedAudience,
+    at: initialAt ?? undefined,
   });
   const homeName = s.snapshot?.home_team ?? "Home";
   const awayName = s.snapshot?.away_team ?? "Away";
@@ -46,6 +49,8 @@ export default function Home() {
     setResetArmed(false);
     setEngineError(null);
     setBooting(true);
+    setInitialAt(null);
+    setDataSource("synthetic");
     try {
       const g = await generateMatch(id, newSeed);
       if (g.event_count > 0) {
@@ -79,12 +84,16 @@ export default function Home() {
           const info = await resolveMatch(sharedMatch);
           setMatchId(info.match_id);
           setSeed(info.seed);
+          setDataSource(info.data_source ?? "synthetic");
+          const atParam = Number(params.get("at"));
+          const atQ = Number.isFinite(atParam) ? `&at=${Math.trunc(atParam)}` : "";
+          setInitialAt(Number.isFinite(atParam) ? Math.trunc(atParam) : null);
           setActive(true);
-          // keep the address bar canonical: /?match=<id>&seed=<n>
+          // keep the address bar canonical: /?match=<id>&seed=<n>&at=<s>
           window.history.replaceState(
             null,
             "",
-            `${window.location.origin}/?match=${info.match_id}&seed=${info.seed}`,
+            `${window.location.origin}/?match=${info.match_id}&seed=${info.seed}${atQ}`,
           );
         } catch {
           setEngineError(`Could not reach the match engine at ${BASE}.`);
@@ -98,6 +107,9 @@ export default function Home() {
       const id = `match_${sharedSeed}`;
       setMatchId(id);
       setSeed(sharedSeed);
+      setDataSource("synthetic");
+      const atParam = Number(params.get("at"));
+      setInitialAt(Number.isFinite(atParam) ? Math.trunc(atParam) : null);
     }
   }, []);
 
@@ -189,6 +201,10 @@ export default function Home() {
     reasoningSource === "foundry"
       ? `CHALK REASONS ON MICROSOFT AGENT FRAMEWORK (${reasoningModel ?? "Foundry"}, ${toolCalls} tool calls) · BOOTH NARRATES WITH GPT-5.4`
       : "FOUNDRY OFFLINE — DETERMINISTIC REASONING & NARRATION";
+  const provider =
+    typeof dataSource === "object" && dataSource !== null
+      ? String((dataSource as { provider?: unknown }).provider ?? "")
+      : "";
 
   return (
     <div className="container">
@@ -240,7 +256,8 @@ export default function Home() {
             PANNA
           </div>
           <div className="muted" style={{ letterSpacing: "0.08em" }}>
-            MATCH INTELLIGENCE THAT EXPLAINS ITSELF · SEED {seed}
+            MATCH INTELLIGENCE THAT EXPLAINS ITSELF ·{" "}
+            {provider ? matchId : `SEED ${seed}`}
           </div>
           {active && (
             <div className="muted display" style={{ letterSpacing: "0.1em", marginTop: 2, color: "var(--gold)" }}>
@@ -346,6 +363,24 @@ export default function Home() {
                 </span>
               )}
             </a>
+          )}
+          {active && matchId === "sb_3749192" && (
+            <>
+              <a
+                className="btn"
+                href={`/investigate?at=${Math.round(s.clock)}`}
+                title="open the cited replay investigation"
+              >
+                CASE FILE
+              </a>
+              <a
+                className="btn"
+                href={`/futures?at=${Math.round(s.clock)}`}
+                title="open the keeper-positioning replay"
+              >
+                FUTURES
+              </a>
+            </>
           )}
           <button className="btn" onClick={arm}>
             {resetArmed ? "⟳ CONFIRM" : "⟳ NEW FIXTURE"}
@@ -527,8 +562,17 @@ export default function Home() {
 
       <div className="muted" style={{ marginTop: 18, display: "flex", justifyContent: "space-between" }}>
         <span>
-          Synthetic, football-realistic data only · generated on demand (seed {seed}) · the URL is
-          the match · no real Premier League data redistributed.
+          {provider ? (
+            <>
+              Historical replay · {provider} · match {matchId} · Panna model xG where
+              available · the URL is the match.
+            </>
+          ) : (
+            <>
+              Synthetic, football-realistic data only · generated on demand (seed {seed}) ·
+              the URL is the match · no real Premier League data redistributed.
+            </>
+          )}
         </span>
         <span className="display" style={{ letterSpacing: "0.14em" }}>
           MICROSOFT FOUNDRY · MAF · AZURE
