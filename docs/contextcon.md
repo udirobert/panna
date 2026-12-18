@@ -155,16 +155,38 @@ Code: `_claude()` honours `PANNA_LLM_BASE_URL` (default
 ```bash
 PANNA_LLM_BASE_URL=https://api.tokenrouter.io \
 PANNA_CLAUDE_MODEL=gemini/gemini-3.5-flash-lite \
-ANTHROPIC_API_KEY=<tr_ key>   # via .env.kickoff.local PANNA_CLAUDE=1
+.venv/bin/python scripts/eval_meko.py --at 3667 --out /tmp/eval.json
 ```
 
+Non-Anthropic base URLs bypass the Claude Agent SDK entirely (`_Gateway`
+in `src/investigate.py`): Claude Code prefers its own stored credentials
+over `ANTHROPIC_API_KEY`, so SDK sessions get rejected by third-party
+gateways. The analyst is two tool-free turns, so plain
+`POST {base}/v1/messages` is equivalent and records real `usage` tokens.
+
+Gotcha: a stale `TOKENROUTER_API_KEY=sk-…` in the shell env once poisoned
+every run — `eval_meko.py` assigns (not setdefaults) the keys it manages.
+
 Verified: full `investigate()` run through TR+Gemini returned a verified
-verdict in ~2.7s (~$0.008 reported; $0 real on free tier), and the
-recall→investigate→remember loop works end-to-end. Claude Code logs a
-cosmetic `unrecognized_model` warning — harmless.
+verdict, and the recall→investigate→remember loop works end-to-end.
 
 Production stays on direct Anthropic (`PANNA_LLM_BASE_URL` unset) — TR is
 opt-in for testing only.
+
+## Eval results (2026-12-18, fixture @3667, gemini-3.5-flash-lite)
+
+`scripts/eval_meko.py`: 8 questions × cold/warm. All 16 verified.
+
+| Phase | Total tokens | Notes |
+|---|---|---|
+| cold | 7,706 | ~950 in / ~50 out per question |
+| warm | 11,095 | +44% — recall injects ~5 notes into every PLAN |
+
+Honest finding: naive recall **increases** tokens because the PLAN payload
+grows while the check set is unchanged. To make "Do More with Fewer Tokens"
+true, memory must gate work — e.g. a fast path that answers repeated
+questions from a stored verdict, or letting memory shrink the PLAN turn.
+Next iteration should test a verdict-cache fast path before PLAN.
 
 ## Build steps
 
